@@ -12,6 +12,73 @@ source("acc_se.R")
 centroids <- read_csv("datasets/centroids_all.csv", show_col_types = FALSE)
 ld1ld2_0 <- read_csv("datasets/ld1ld2_results.csv", show_col_types = FALSE)
 
+lm(LD1 ~ EHI_value + mri_age, data = filter(ld1ld2_0, hemi == "LH")) %>%
+  summary()
+
+lm(LD1 ~ EHI_value + PatientStatus + mri_age, 
+    data = filter(ld1ld2_0, hemi == "RH")) %>%
+  summary()
+
+
+moca0 <- readxl::read_xls("get_demographics/moca.xls")
+
+moca <- moca0 %>%
+  filter(
+    ScoringComplete
+  ) %>%
+  mutate(
+    sub = str_glue("sub-{SubjectCode}")
+  ) %>%
+  select(sub, TestDate, SummaryScoreValue) %>%
+  rename(
+    moca_date = TestDate,
+    moca_total = SummaryScoreValue
+  )
+
+moca_closest <- moca %>%
+  left_join(
+    distinct(select(ld1ld2_0, sub, EHI_value, date, PatientStatus, hemi, LD1)),
+  ) %>%
+  mutate(
+    test_interval = interval(moca_date, date) / days(1),
+    impairment_easy = moca_total < 25
+  ) %>%
+  group_by(sub) %>%
+  filter(
+    test_interval == min(test_interval)
+  )
+
+lm_moca_lh <- lm(LD1 ~ EHI_value + moca_total, 
+                  filter(moca_closest, PatientStatus == "HC", hemi == "LH"))
+
+summary(lm_moca_lh)
+
+
+lm_mocabinary_lh <- lm(LD1 ~ EHI_value + impairment_easy, )
+
+
+lsr::cohensD(LD1 ~ impairment_easy, 
+              data = filter(moca_closest, PatientStatus == "HC", 
+                                hemi == "LH"))
+
+lm(LD1 ~ EHI_value + moca_total, 
+    filter(moca_closest, PatientStatus == "HC", hemi == "LH")) %>%
+  QuantPsyc::lm.beta()
+
+lm_moca_hcrh <- lm(LD1 ~ EHI_value + moca_total, 
+                  filter(moca_closest, PatientStatus == "HC", hemi == "RH"))
+
+summary(lm_moca_hcrh)
+
+
+lm(LD1 ~ EHI_value + moca_total, 
+    filter(moca_closest, PatientStatus == "HC", hemi == "RH")) %>%
+  QuantPsyc::lm.beta()
+
+lm_moca_abs <- lm(abs(LD1) ~ EHI_value + moca_total, data = moca_closest)
+
+summary(lm_moca_abs)
+
 # Count missing peaks
 
 activ <- ld1ld2_0 %>%

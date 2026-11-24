@@ -2,6 +2,8 @@ library(tidyverse)
 library(reticulate)
 library(infer)
 
+install.packages("ggseg",
+  repos = c("https://ggsegverse.r-universe.dev", getOption("repos")))
 library(ggseg)
 library(ggsegBrainnetome)
 
@@ -13,19 +15,21 @@ true_model <- py_load_object("results/input-all_outcome-class_model.pickle")
 true_features <- true_model[[2]]$feature_names_in_
 true_scalings <- as_tibble(true_model[[2]]$scalings_)
 
-# Create nice tible of true results
+# Create nice tibble of true results
 scalings <- true_scalings %>%
   add_column(feature = true_features, .before = 1) %>%
   select_all(~str_replace(., "V", "LD"))
 
 # What p-threshold are we using for initial feature selection?
 p_thresh <- 0.05
+# n <- 10000
 
-if (!file.exists("p_simulation.rds")) {
+dir.create("bootstrapping/")
 
-  # Get the bootstrapped scalings
-  n <- 10000
-  bs0 <- read_csv(str_glue("bs_results/group-all_outcome-class_bs-{n}.zip"),
+if (!file.exists("bootstrapping/p_simulation.rds")) {
+
+  # Get the bootstrapped scalings (R can read a CSV from a ZIP)
+  bs0 <- read_csv(str_glue("results/null/input-all_outcome-class_nulldist.zip"),
                   show_col_types=FALSE, num_threads=10)
 
   bs <- bs0 %>%
@@ -76,11 +80,11 @@ if (!file.exists("p_simulation.rds")) {
     select(-data)
 
   # Don't save out the null distributions to save space
-  write_rds(save_me, "p_simulation.rds")
+  write_rds(save_me, "bootstrapping/p_simulation.rds")
   
 } else {
 
-  x <- read_rds("p_simulation.rds")
+  x <- read_rds("bootstrapping/p_simulation.rds")
 
   ld1 <- filter(x, LD == "LD1")
   ld2 <- filter(x, LD == "LD2")
@@ -120,7 +124,10 @@ ld2_by_region <- ld2 %>%
 
 # My data removes special characters from the region names, but ggseg still
 # has them. Create a table to replace the cleaned names with their actual names.
-fix_names <- brainnetome()$core %>%
+fix_names <- as.data.frame(brainnetome()) %>%
+  filter_out(
+    is.na(region)
+  ) %>%
   select(region) %>%
   mutate(
     region = str_remove(region, "_[LR]$"),
@@ -145,23 +152,30 @@ by_region <- left_join(ld1_by_region, ld2_by_region, by = join_by(ROI),
 cor(by_region$sig.ld1, by_region$sig.ld2, use = "c")
 
 ggplot(by_region, aes(x = sig.ld1, y = sig.ld2)) +
-  geom_point() +
+  geom_jitter(width = 0.2, height = 0.2) +
   geom_smooth(method = "lm") +
   theme_bw()
 
 by_region_wide <- by_region %>%
   select(-ROI) %>%
-  pivot_longer(starts_with("sig"), names_to = "LD", names_pattern = "sig.(.*)")
+  pivot_longer(starts_with("sig"), names_to = "LD", 
+               names_pattern = "sig.(.*)") %>%
+  mutate(
+    hemi = "left",
+    # label = str_glue("lh_{region}")
+  )
 
 breaks <- c(1, 5, 10, 15, 20)
+range_of_values <- range(by_region_wide$value, na.rm = TRUE)
 
-ggplot(filter(by_region_wide, LD == "ld1")) +
+ggplot() +
   geom_brain(
+    data = filter(by_region_wide, LD == "ld1"),
     atlas = brainnetome(),
     hemi = "left",
     aes(fill = sqrt(value))
   ) +
-  viridis::scale_fill_viridis(limits = c(NA, NA), 
+  viridis::scale_fill_viridis(limits = c(0, sqrt(range_of_values[2])), 
                               breaks = sqrt(breaks),
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
@@ -171,13 +185,14 @@ ggplot(filter(by_region_wide, LD == "ld1")) +
         caption = "Fills sqrt(val)") +
   theme(axis.text = element_blank(), axis.ticks = element_blank())
 
-ggplot(filter(by_region_wide, LD == "ld2")) +
+ggplot() +
   geom_brain(
+    data = filter(by_region_wide, LD == "ld2"),
     atlas = brainnetome(),
     hemi = "left",
     aes(fill = sqrt(value))
   ) +
-  viridis::scale_fill_viridis(limits = c(NA, NA), 
+  viridis::scale_fill_viridis(limits = c(0, sqrt(range_of_values[2])), 
                               breaks = sqrt(breaks),
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
@@ -222,8 +237,9 @@ by_region3 <- by_region2 %>%
   pivot_longer(ends_with("thresh"), names_to = c("LD"), 
                 names_pattern = "sig.(.*)_thresh")
 
-ggplot(filter(by_region3, LD == "ld1")) +
+ggplot() +
   geom_brain(
+    data = filter(by_region3, LD == "ld1"),
     atlas = brainnetome(),
     hemi = "left",
     aes(fill = sqrt(value))
@@ -233,12 +249,13 @@ ggplot(filter(by_region3, LD == "ld1")) +
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
   theme_bw() +
-  labs(title = "Regions with more connections than expected by chance (LD1)",
+  labs(title = "Regions with more connections than\nexpected by chance (LD1)",
         fill = "N") +
   theme(axis.text = element_blank(), axis.ticks = element_blank())
 
-ggplot(filter(by_region3, LD == "ld2")) +
+ggplot() +
   geom_brain(
+    data = filter(by_region3, LD == "ld2"),
     atlas = brainnetome(),
     hemi = "left",
     aes(fill = sqrt(value))
@@ -248,7 +265,7 @@ ggplot(filter(by_region3, LD == "ld2")) +
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
   theme_bw() +
-  labs(title = "Regions with more connections than expected by chance (LD2)",
+  labs(title = "Regions with more connections than\nexpected by chance (LD2)",
         fill = "N") +
   theme(axis.text = element_blank(), axis.ticks = element_blank())
 
