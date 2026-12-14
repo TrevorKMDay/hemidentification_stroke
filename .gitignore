@@ -21,3 +21,4 @@ docs/**
 
 # don't need to track this
 **.pyc
+.DS_Store

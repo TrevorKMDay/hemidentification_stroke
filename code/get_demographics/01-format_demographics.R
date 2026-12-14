@@ -323,6 +323,9 @@ demo_nolong <- demo %>%
   )
 
 demo_fmt <- demo_nolong %>%
+  filter(
+    group %in% c("HC", "LHS")
+  ) %>%
   group_by(group) %>%
   summarize(
 

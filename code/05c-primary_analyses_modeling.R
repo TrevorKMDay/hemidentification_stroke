@@ -70,7 +70,6 @@ lm_moca_hcrh <- lm(LD1 ~ EHI_value + moca_total,
 
 summary(lm_moca_hcrh)
 
-
 lm(LD1 ~ EHI_value + moca_total, 
     filter(moca_closest, PatientStatus == "HC", hemi == "RH")) %>%
   QuantPsyc::lm.beta()
@@ -141,6 +140,8 @@ ld1ld2_all <- ld1ld2_0 %>%
     lhc_dist = map2_dbl(LD1, LD2, ~distance(hc_lh_centroid, c(.x, .y))),
 
     rhc_dist = map2_dbl(LD1, LD2, ~distance(hc_rh_centroid, c(.x, .y))),
+
+    mri_chronicity_y = mri_chronicity_mo / 12    
 
   ) 
 
@@ -240,31 +241,42 @@ ggplot(basic_corr, aes(x = x, y = y)) +
 
 ## EHI =====
 
+ld1ld2 %>%
+  group_by(PatientStatus, hemi, EHI_value > 0) %>%
+  summarize(
+    n = n()
+  )
+
 lm_ld1_lh_ehi <- lm(LD1 ~ EHI_value, data = filter(ld1ld2, hemi == "LH"))
 
-lm_ld1_rh_ehi <- lm(LD1 ~ PatientStatus*EHI_value, 
-                    data = filter(ld1ld2, hemi == "RH"))
+lm_ld1_hcrh_ehi <- lm(LD1 ~ EHI_value, 
+                      data = filter(ld1ld2, hemi == "RH", PatientStatus == "HC"))
+
+lm_ld1_lhsrh_ehi <- lm(LD1 ~ EHI_value, 
+                       data = filter(ld1ld2, hemi == "RH", PatientStatus == "LHS"))
 
 summary(lm_ld1_lh_ehi)
-summary(lm_ld1_rh_ehi)
+summary(lm_ld1_hcrh_ehi)
+summary(lm_ld1_lhsrh_ehi)
 
 lm_ld1_lh_demo <- lm(LD1 ~ EHI_value + Sex + mri_age, 
                       data = filter(ld1ld2, hemi == "LH"))
 
 summary(lm_ld1_lh_demo)
+anova(lm_ld1_lh_ehi, lm_ld1_lh_demo)
 
 lm_ld1_rh_hcdemo <- lm(LD1 ~ EHI_value + Sex + mri_age, 
                        data = filter(ld1ld2, class == "HC_RH"))
 
 summary(lm_ld1_rh_hcdemo)
+anova(lm_ld1_hcrh_ehi, lm_ld1_rh_hcdemo)
 
 lm_ld1_rh_lhsdemo <- lm(LD1 ~ EHI_value + Sex + logLV + mri_age + 
-                          age_at_stroke + residual_pct_lang, 
+                          mri_chronicity_y + residual_pct_lang, 
                         data = filter(ld1ld2, class == "LHS_RH"))
 
 summary(lm_ld1_rh_lhsdemo)
-
-summary(step(lm_ld1_rh_lhsdemo, direction = "ba"))
+anova(lm_ld1_lhsrh_ehi, lm_ld1_rh_lhsdemo)
 
 ## Activation
 lm_ld1_lh_activ <- lm(LD1 ~ EHI_value + lh_lang_activ + lh_semexec_activ, 
@@ -297,6 +309,10 @@ lm_ld1_lhsrh_activ1 <- lm(LD1 ~ EHI_value + rh_lang_activ,
 
 summary(lm_ld1_lhsrh_activ1)
 
+MuMIn::AICc(lm_ld1_lh_ehi, lm_ld1_hcrh_ehi, lm_ld1_lhsrh_ehi, lm_ld1_lh_demo,
+              lm_ld1_rh_hcdemo, lm_ld1_rh_lhsdemo, lm_ld1_hcrh_activ1, 
+              lm_ld1_lh_activ1, lm_ld1_lhsrh_activ1) %>%
+  round(1)
 
 ## LD2 
 

@@ -2,8 +2,9 @@ library(tidyverse)
 library(reticulate)
 library(infer)
 
-install.packages("ggseg",
-  repos = c("https://ggsegverse.r-universe.dev", getOption("repos")))
+# install.packages("ggseg",
+#   repos = c("https://ggsegverse.r-universe.dev", getOption("repos")))
+
 library(ggseg)
 library(ggsegBrainnetome)
 
@@ -124,7 +125,7 @@ ld2_by_region <- ld2 %>%
 
 # My data removes special characters from the region names, but ggseg still
 # has them. Create a table to replace the cleaned names with their actual names.
-fix_names <- as.data.frame(brainnetome()) %>%
+fix_names <- as.data.frame(brainnetome()$core) %>%
   filter_out(
     is.na(region)
   ) %>%
@@ -147,9 +148,8 @@ by_region <- left_join(ld1_by_region, ld2_by_region, by = join_by(ROI),
     across(starts_with("sig"), ~replace_values(.x, 0 ~ NA))
 
   )
-    
 
-cor(by_region$sig.ld1, by_region$sig.ld2, use = "c")
+cor.test(by_region$sig.ld1, by_region$sig.ld2, use = "c")
 
 ggplot(by_region, aes(x = sig.ld1, y = sig.ld2)) +
   geom_jitter(width = 0.2, height = 0.2) +
@@ -158,24 +158,24 @@ ggplot(by_region, aes(x = sig.ld1, y = sig.ld2)) +
 
 by_region_wide <- by_region %>%
   select(-ROI) %>%
-  pivot_longer(starts_with("sig"), names_to = "LD", 
+  pivot_longer(starts_with("sig"), values_to = "n_sig", names_to = "LD", 
                names_pattern = "sig.(.*)") %>%
   mutate(
     hemi = "left",
     # label = str_glue("lh_{region}")
-  )
+  ) 
 
 breaks <- c(1, 5, 10, 15, 20)
-range_of_values <- range(by_region_wide$value, na.rm = TRUE)
+range_of_values <- range(by_region_wide$n_sig, na.rm = TRUE)
 
 ggplot() +
   geom_brain(
     data = filter(by_region_wide, LD == "ld1"),
     atlas = brainnetome(),
     hemi = "left",
-    aes(fill = sqrt(value))
+    aes(fill = sqrt(n_sig))
   ) +
-  viridis::scale_fill_viridis(limits = c(0, sqrt(range_of_values[2])), 
+  viridis::scale_fill_viridis(limits = c(1, sqrt(range_of_values[2])), 
                               breaks = sqrt(breaks),
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
@@ -190,9 +190,9 @@ ggplot() +
     data = filter(by_region_wide, LD == "ld2"),
     atlas = brainnetome(),
     hemi = "left",
-    aes(fill = sqrt(value))
+    aes(fill = sqrt(n_sig))
   ) +
-  viridis::scale_fill_viridis(limits = c(0, sqrt(range_of_values[2])), 
+  viridis::scale_fill_viridis(limits = c(1, sqrt(range_of_values[2])), 
                               breaks = sqrt(breaks),
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
@@ -234,45 +234,212 @@ by_region2 <- by_region %>%
 # Merge together to put in one plot
 by_region3 <- by_region2 %>%
   select(region, ends_with("thresh")) %>%
-  pivot_longer(ends_with("thresh"), names_to = c("LD"), 
-                names_pattern = "sig.(.*)_thresh")
+  pivot_longer(ends_with("thresh"), values_to = "n_abovechance",
+                names_to = c("LD"), names_pattern = "sig.(.*)_thresh")
 
-ggplot() +
+by_region3 %>%
+  group_by(LD) %>%
+  reframe(
+    n = sum(!is.na(n_abovechance))
+  )
+
+min_n_abovechance <- min(by_region3$n_abovechance, na.rm = TRUE)
+max_n_abovechance <- max(by_region3$n_abovechance, na.rm = TRUE)
+
+p_abovechance_LD1 <- ggplot() +
   geom_brain(
     data = filter(by_region3, LD == "ld1"),
     atlas = brainnetome(),
     hemi = "left",
-    aes(fill = sqrt(value))
+    aes(fill = sqrt(n_abovechance))
   ) +
-  viridis::scale_fill_viridis(limits = c(NA, NA), 
+  viridis::scale_fill_viridis(limits = sqrt(c(min_n_abovechance, max_n_abovechance)), 
                               breaks = sqrt(breaks),
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
   theme_bw() +
-  labs(title = "Regions with more connections than\nexpected by chance (LD1)",
+  labs(title = str_glue("Regions with more connections than expected by ",
+                        "chance\n", 
+                        "LD1: \"hemisphere axis\""),
         fill = "N") +
   theme(axis.text = element_blank(), axis.ticks = element_blank())
 
-ggplot() +
+p_abovechance_ld2 <- ggplot() +
   geom_brain(
     data = filter(by_region3, LD == "ld2"),
     atlas = brainnetome(),
     hemi = "left",
-    aes(fill = sqrt(value))
+    aes(fill = sqrt(n_abovechance))
   ) +
-  viridis::scale_fill_viridis(limits = c(NA, NA), 
+  viridis::scale_fill_viridis(limits = sqrt(c(min_n_abovechance, max_n_abovechance)), 
                               breaks = sqrt(breaks),
                               labels = breaks) +
   facet_grid(rows = vars(LD)) +
   theme_bw() +
-  labs(title = "Regions with more connections than\nexpected by chance (LD2)",
-        fill = "N") +
+  labs(title = "LD2: \"stroke axis\"", fill = "N") +
   theme(axis.text = element_blank(), axis.ticks = element_blank())
 
+library(patchwork)
 
-by_region2 %>%
+p_abovechance_LD1 / p_abovechance_ld2 + plot_layout(guides = "collect")
+
+ggsave("plots/bootstrapped_regions.png", width = 6.5)
+
+overlap <- by_region2 %>%
   filter(
     !is.na(sig.ld1_thresh),
     !is.na(sig.ld2_thresh)
   )
+
+library(ggrepel)
+
+atlas <- if (is.function(brainnetome)) brainnetome() else brainnetome
+
+lab_dat <- reposition_brain(ggseg.formats::as_sf_atlas(atlas), hemi ~ view) %>%
+  slice_sample(n = 10)
+
+class(lab_dat)        # should include "sf"
+names(lab_dat)        # is there a 'geometry' column, and 'region'/'label'?
+nrow(lab_dat)
+unique(lab_dat$view)  # is "lateral" actually in here?
+head(lab_dat$region)
+
+ggseg.formats::is_atlas_sf(atlas)       # TRUE or FALSE?
+ggseg.formats::is_atlas_polygon(atlas)
+
+ggplot() +
+  geom_brain(atlas = atlas, position = pos, show.legend = FALSE) +
+  geom_label_repel(
+    data = lab_dat,
+    aes(label = label, geometry = geometry), 
+    stat = "sf_coordinates",
+  )  +
+  theme_bw()
+
+# labeled versions
+
+borders <- c("LD1", "LD2", "both")
+
+ld1_labels <- by_region3 %>%
+  filter(
+    LD == "ld1",
+    !is.na(n_abovechance)
+  )
   
+library(sf)
+
+lab_dat0 <- reposition_brain(ggseg.formats::as_sf_atlas(atlas), 
+                                hemi ~ view) %>%
+  mutate(
+    label2 = str_remove_all(label, "(lh_A?|_L)"),
+    area = map_dbl(geometry, sf::st_area),
+    group = if_else(region %in% overlap$region, "both", "LD"),
+  ) %>%
+  group_by(region) %>%
+  filter(
+    # Filter to their largest area
+    area == max(area),
+    hemi == "left"
+  ) %>%
+  left_join(
+    pivot_wider(by_region3, names_from = LD, values_from = n_abovechance)
+  ) %>%
+  ungroup() %>%
+  mutate(
+    across(c(ld1, ld2), ~ifelse(scales::rescale(.x) > 0.6, "black", "white"),
+            .names = "{.col}_textcolor"),
+    y_pos = map_dbl(geometry, ~st_coordinates(st_centroid(.x))[, 2]),
+    top = y_pos > median(y_pos)
+  )
+
+lab_dat_ld1 <- lab_dat0 %>%
+  filter(
+    region %in% by_region3$region[by_region3$LD == "ld1" & !is.na(by_region3$n_abovechance)]
+  )
+
+lab_dat_ld2 <- lab_dat0 %>%
+  filter(
+    region %in% by_region3$region[by_region3$LD == "ld2" & !is.na(by_region3$n_abovechance)]
+  )
+
+p <- ggplot() + geom_brain(atlas = brainnetome())
+brainnetome_y <- ggplot_build(p)$layout$panel_params[[1]]$y.range
+
+p_abovechance_ld1_labeled <- p_abovechance_LD1 +
+  geom_label_repel(
+    data = filter(lab_dat_ld1, top),
+    aes(label = label2, geometry = geometry, fill = sqrt(ld1),
+        linetype = group), 
+    linewidth = 0.5,
+    stat = "sf_coordinates",
+    ylim = c(brainnetome_y[2], NA),
+    seed = 42,
+    box.padding = 0.25,        # space around the label box (default 0.25)
+    point.padding = 0,      # space between label and its data point (default 1e-6)
+    force = 4,              # strength of repulsion between labels (default 1)
+    force_pull = 0.5,       # lower = labels pulled less toward their points (default 1)
+    min.segment.length = 0, # always draw the connecting line
+    max.overlaps = Inf,      # don't drop labels
+    alpha = 0.5
+  ) +
+  geom_label_repel(
+    data = filter(lab_dat_ld1, !top),
+    aes(label = label2, geometry = geometry, fill = sqrt(ld1),
+        linetype = group), 
+    linewidth = 0.5,
+    stat = "sf_coordinates",
+    ylim = c(NA, brainnetome_y[1]),
+    seed = 42,
+    box.padding = 0.25,        # space around the label box (default 0.25)
+    point.padding = 0,      # space between label and its data point (default 1e-6)
+    force = 2.5,              # strength of repulsion between labels (default 1)
+    force_pull = 0.5,       # lower = labels pulled less toward their points (default 1)
+    min.segment.length = 0, # always draw the connecting line
+    max.overlaps = Inf,      # don't drop labels
+    alpha = 0.5
+  ) +
+  coord_sf(expand = TRUE) +
+  scale_y_continuous(expand = expansion(mult = 1)) +
+  labs(x = NULL, y = NULL, linetype = "ROI")
+
+p_abovechance_ld2_labeled <- p_abovechance_ld2 +
+  geom_label_repel(
+    data = filter(lab_dat_ld2, top),
+    aes(label = label2, geometry = geometry, fill = sqrt(ld2),
+        linetype = group), 
+    linewidth = 0.5,
+    stat = "sf_coordinates",
+    ylim = c(brainnetome_y[2], NA),
+    seed = 42,
+    box.padding = 0.25,        # space around the label box (default 0.25)
+    point.padding = 0,      # space between label and its data point (default 1e-6)
+    force = 4,              # strength of repulsion between labels (default 1)
+    force_pull = 0.5,       # lower = labels pulled less toward their points (default 1)
+    min.segment.length = 0, # always draw the connecting line
+    max.overlaps = Inf,      # don't drop labels
+    alpha = 0.5
+  ) +
+  geom_label_repel(
+    data = filter(lab_dat_ld2, !top),
+    aes(label = label2, geometry = geometry, fill = sqrt(ld2),
+        linetype = group), 
+    linewidth = 0.5,
+    stat = "sf_coordinates",
+    ylim = c(NA, brainnetome_y[1]),
+    seed = 42,
+    box.padding = 0.25,        # space around the label box (default 0.25)
+    point.padding = 0,      # space between label and its data point (default 1e-6)
+    force = 2.5,              # strength of repulsion between labels (default 1)
+    force_pull = 0.5,       # lower = labels pulled less toward their points (default 1)
+    min.segment.length = 0, # always draw the connecting line
+    max.overlaps = Inf,      # don't drop labels
+    alpha = 0.5
+  ) +
+  coord_sf(expand = TRUE) +
+  scale_y_continuous(expand = expansion(mult = 1)) +
+  labs(x = NULL, y = NULL, linetype = "ROI")
+
+p_abovechance_ld1_labeled / p_abovechance_ld2_labeled + 
+  plot_layout(guides = "collect")
+
+ggsave("plots/bootstrapped_regions_labeled.png", width = 6.5)

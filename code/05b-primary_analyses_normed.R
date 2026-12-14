@@ -224,7 +224,6 @@ results <- bind_rows(results_testtrain, results_testonly) %>%
     longitudinal = sub %in% longitudinal_ppts
   )
 
-
 # Format this for Andrew's SVM GUI
 for_svm <- results %>%
   filter(
@@ -294,7 +293,7 @@ ggplot(results2_plot, aes(x = predicted, y = ground, fill = p)) +
   viridis::scale_fill_viridis(limits = c(0, 1)) +
   coord_equal() +
   theme_bw() +
-  labs(x = "Predicted", y = "Ground")
+  labs(x = "Predicted", y = "Ground", fill = "Prop.")
 
 ggsave("plots/fig3-allin_class.png", height = 3.2)
 
@@ -304,15 +303,15 @@ write_csv(results2, "datasets/ld1ld2_results.csv")
 
 # Remove the longitudinal participants and order the rows so that the test
 # rows end up on top
-results2_nolong_forplot <- results2 %>%
-  filter_out(
-    status == "test_long"
+results2_traintestonly_forplot <- results2 %>%
+  filter(
+    status == "train_and_test"
   ) %>%
   arrange(desc(status))
 
 ggplot(NULL, aes(x = LD1, y = LD2)) +
   geom_point(
-    data = filter(results2_nolong_forplot, PatientStatus == "HC"),
+    data = filter(results2_traintestonly_forplot, PatientStatus == "HC"),
     aes(fill = hemi, shape = ground_pred_hemi),
     size = 2.5, alpha = 0.75
   ) +
@@ -324,12 +323,12 @@ ggplot(NULL, aes(x = LD1, y = LD2)) +
   guides(fill = guide_legend(override.aes = list(size = 3, stroke = 1))) +
   new_scale_fill() +
   geom_point(
-    data = filter(results2_nolong_forplot, PatientStatus == "LHS"),
+    data = filter(results2_traintestonly_forplot, PatientStatus == "LHS"),
     aes(fill = logLV, shape = ground_pred_hemi, color = status),
     size = 3, stroke = 1
   ) +
   scale_fill_gradient2(
-    midpoint = median(results2_nolong_forplot$logLV, na.rm = TRUE),
+    midpoint = median(results2_traintestonly_forplot$logLV, na.rm = TRUE),
     low = "red", mid = "white", high = "blue"
   ) +
   scale_color_manual(
@@ -346,7 +345,7 @@ ggplot(NULL, aes(x = LD1, y = LD2)) +
 p2 <- ggplot(NULL, aes(x = LD1, y = LD2)) +
   theme_bw() +
   geom_point(
-    data = filter(results2_nolong_forplot, PatientStatus == "HC"),
+    data = filter(results2_traintestonly_forplot, PatientStatus == "HC"),
     aes(color = hemi, shape = correct_hemi),
     size = 2.5, alpha = 0.75
   ) +
@@ -358,7 +357,7 @@ p2 <- ggplot(NULL, aes(x = LD1, y = LD2)) +
   new_scale("shape") +
   new_scale("color") +
   geom_point(
-    data = filter(results2_nolong_forplot, PatientStatus == "LHS"),
+    data = filter(results2_traintestonly_forplot, PatientStatus == "LHS"),
     aes(fill = logLV, color = status),
     shape = 22, size = 3, stroke = 1
   ) +
@@ -387,7 +386,7 @@ centroids <- centroids_all %>%
     status == "train_and_test"
   )
 
-p2 +new_scale("fill") +
+p2 + new_scale("fill") +
   geom_point(
     data = centroids,
     aes(x = LD1_m, y = LD2_m, fill = class),
@@ -405,37 +404,38 @@ p2 +new_scale("fill") +
 
 ggsave("plots/fig4-hclhs_ld1_ld2.png", width = 6.5, height = 5)
 
-ggplot(NULL, aes(x = LD1, y = LD2)) +
-  geom_point(
-    data = filter(results2, PatientStatus == "HC"),
-    aes(color = hemi),
-    size = 6, alpha = 0.75, stroke = 0, shape = 20
-  ) +
-  scale_color_discrete(name = "Hemi") +
-  new_scale("shape") +
-  new_scale("color") +
-  geom_point(
-    # LHS squares
-    data = filter(results2, PatientStatus == "LHS"),
-    aes(fill = logLV),
-    shape = 22, size = 8, stroke = 1, alpha = 0.75
-  ) +
-  scale_fill_viridis(name = expression(log[10](LV))) +
-  new_scale("fill") +
-  geom_point(
-    # Centroids
-    data = filter_out(centroids, status == "test_only"),
-    aes(x = LD1_m, y = LD2_m, fill = class),
-    size = 8, shape = 23, stroke = 2.5,
-  ) +
-  scale_fill_manual(values = c("HC_LH" = "#F8766D", "HC_RH" = "#00BFC4",
-                               "LHS_RH" = "gold"),
-                      name = "Centroids", guide = "none") +
-  theme_minimal() +
-  theme(legend.position = "bottom", text = element_text(size = 24)) +
-  labs(x = "LD1 (hemisphere axis)", y = "LD2 (stroke axis)")
+# The same plot as above, but sized for a poster:
+# ggplot(NULL, aes(x = LD1, y = LD2)) +
+#   geom_point(
+#     data = filter(results2, PatientStatus == "HC"),
+#     aes(color = hemi),
+#     size = 6, alpha = 0.75, stroke = 0, shape = 20
+#   ) +
+#   scale_color_discrete(name = "Hemi") +
+#   new_scale("shape") +
+#   new_scale("color") +
+#   geom_point(
+#     # LHS squares
+#     data = filter(results2, PatientStatus == "LHS"),
+#     aes(fill = logLV),
+#     shape = 22, size = 8, stroke = 1, alpha = 0.75
+#   ) +
+#   scale_fill_viridis(name = expression(log[10](LV))) +
+#   new_scale("fill") +
+#   geom_point(
+#     # Centroids
+#     data = filter_out(centroids, status == "test_only"),
+#     aes(x = LD1_m, y = LD2_m, fill = class),
+#     size = 8, shape = 23, stroke = 2.5,
+#   ) +
+#   scale_fill_manual(values = c("HC_LH" = "#F8766D", "HC_RH" = "#00BFC4",
+#                                "LHS_RH" = "gold"),
+#                       name = "Centroids", guide = "none") +
+#   theme_minimal() +
+#   theme(legend.position = "bottom", text = element_text(size = 24)) +
+#   labs(x = "LD1 (hemisphere axis)", y = "LD2 (stroke axis)")
 
-ggsave(filename = "plots/ld1_ld2_poster.png", width = 12, height = 6)
+# ggsave(filename = "plots/ld1_ld2_poster.png", width = 12, height = 6)
 
 # mean(results2$LD1[results2$PatientStatus == "HC" & results2$hemi == "RH"])
 
@@ -469,7 +469,7 @@ ggsave(filename = "plots/ld1_ld2_poster.png", width = 12, height = 6)
 p3 <- ggplot(NULL, aes(x = LD1, y = LD2)) +
   theme_bw() +
   geom_point(
-    data = filter(results2_nolong_forplot, PatientStatus == "HC"),
+    data = filter(results2_traintestonly_forplot, PatientStatus == "HC"),
     aes(color = hemi, shape = correct_hemi),
     size = 2.5, alpha = 0.75
   ) +
@@ -481,7 +481,7 @@ p3 <- ggplot(NULL, aes(x = LD1, y = LD2)) +
   new_scale("shape") +
   new_scale("color") +
   geom_point(
-    data = filter(results2_nolong_forplot, PatientStatus == "LHS",
+    data = filter(results2_traintestonly_forplot, PatientStatus == "LHS",
                   status == "train_and_test"),
     aes(fill = logLV),
     shape = 22, size = 3, stroke = 1
@@ -505,7 +505,7 @@ p3 +
   theme(legend.position = "bottom") +
   guides(shape = guide_legend(nrow = 2))
 
-data1 <- results2_nolong_forplot %>%
+data1 <- results2_traintestonly_forplot %>%
   filter(
     PatientStatus == "LHS",
     status == "train_and_test"
@@ -519,3 +519,39 @@ lm(LD2 ~ logLV, data = data1) %>%
 
 lm(centroid_dist ~ logLV, data = data1) %>%
   summary()
+
+# Test varimax rotation
+
+library(MASS)
+select <- dplyr::select
+
+testing <- results2 %>%
+  select(sub, hemi, class, starts_with("LD")) %>%
+  ungroup()
+
+apply_varimax <- function(data_tibble) {
+
+  ld_matrix <- data_tibble %>%
+    select(starts_with("LD")) %>%
+    as.matrix()
+
+  rotation <- varimax(ld_matrix)
+
+  X_centered <- scale(ld_matrix, center = colMeans(rotation$means), scale = FALSE)
+  rotated_scores <- X_centered %*% rotation$loadings
+
+  rotated_loadings <- rotation$loadings %>%
+    unclass() %>%
+    as_tibble() %>%
+    select_all(~str_glue("{.}_rot"))
+
+  new_df <- bind_cols(data_tibble, rotated_loadings)
+
+  return(new_df)
+
+}
+
+x <- apply_varimax(testing)
+
+ggplot(x, aes(x = LD1_rot, y = LD2_rot, color = class)) +
+  geom_point()

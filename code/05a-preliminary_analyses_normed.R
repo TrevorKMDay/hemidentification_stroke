@@ -7,6 +7,8 @@ setwd("/Users/tkmd/MyDrive/Projects/hemisphere_fingerprinting_stroke/code")
 source("../../hemisphere_fingerprinting/code/bootstrap_mcc.R")
 source("acc_se.R")
 
+not_LL <- paste0("sub-", c("SPH", "TAW", "ZOW", "PMH"))
+
 # Parallel setup ====
 
 library(parallel)
@@ -43,13 +45,13 @@ tabulate_results <- function(df, ground, name,
 # Predicting hemisphere =====
 
 hemi_hconly0 <- read_csv("results/loocv/input-HC_outcome-hemi_loocv.csv",
-                           show_col_types = FALSE) %>%
-  select(-index)
+                           show_col_types = FALSE)
 
 hemi_hconly <- hemi_hconly0  %>%
   select(sub, hemi, hemi_predicted, LD1) %>%
   mutate(
-    correct = if_else(hemi == hemi_predicted, 1, 0)
+    correct = if_else(hemi == hemi_predicted, 1, 0),
+    not_LL = sub %in% not_LL
   )
 
 hemi_hconly %>%
@@ -71,6 +73,16 @@ hemi_hconly_acc <- acc_se(sum(hemi_hconly$correct), n = nrow(hemi_hconly))
 
 hemi_hconly_mcc <- bootstrap_mcc(hemi_hconly, ground = "hemi", 
                                  predicted = "hemi_predicted")
+
+hemi_hconly %>%
+  filter(
+    sub %in% not_LL
+  )
+
+hemi_hconly_binomial <- glm(correct ~ hemi + not_LL, data = hemi_hconly, 
+                              family = binomial(link = "logit")) 
+
+exp(coef(hemi_hconly_binomial))
 
 ## Predict LHS hemisphere status from hc only model
 
@@ -104,7 +116,12 @@ hemi0 <- read_csv("results/loocv/input-all_outcome-hemi_loocv.csv",
 hemi <- hemi0  %>%
   select(sub, PatientStatus, hemi, hemi_predicted, LD1) %>%
   mutate(
-    correct = if_else(hemi == hemi_predicted, 1, 0)
+    correct = if_else(hemi == hemi_predicted, 1, 0),
+    lat_group = case_when(
+      PatientStatus == "LHS" ~ "LHS",
+      sub %in% not_LL ~ "notLL",
+      TRUE ~ "LL"
+    )
   )
 
 hemi %>%
@@ -123,12 +140,11 @@ hemi %>%
 hemi_acc <- acc_se(sum(hemi$correct), n = nrow(hemi))
 hemi_mcc <- bootstrap_mcc(hemi, ground = "hemi", predicted = "hemi_predicted")
 
-table(hemi$hemi, hemi$hemi_predicted)
+table(hemi$hemi, hemi$hemi_predicted, hemi$PatientStatus)
 
-filter(hemi, hemi != hemi_predicted) %>%
-  left_join(
-    distinct(select(hemi0, sub, PatientStatus, EHI_value)),
-    by = join_by(sub)
+hemi %>%
+  filter(
+    hemi != hemi_predicted
   )
 
 hemi_results <- hemi %>%
@@ -146,6 +162,13 @@ hemi_results <- hemi %>%
     ground = hemi,
     predicted = hemi_predicted
   )
+
+hemi_binomial <- glm(correct ~ hemi + lat_group, 
+                      data = filter(hemi, PatientStatus == "HC"), 
+                      family = binomial(link = "logit")) 
+
+summary(hemi_binomial)
+exp(coef(hemi_binomial))
 
 # Predicting patient status =====
 
@@ -198,11 +221,12 @@ summary(binom1)
 # correctly predicted
 binom1_log <- glm(correct ~ logLV, data = patient_rhonly_patientsonly, 
                   family = binomial)
+
 summary(binom1_log)
 exp(coef(binom1_log))
 
 # Check against orginal subs
-original <- read_csv("../data/timestamps_260512.csv") %>%
+original <- read_csv("../data/timestamps_260512.csv", show_col_types = FALSE) %>%
   filter(
     Unit == "fc"
   )
@@ -212,7 +236,6 @@ patient_rhonly_old <- filter(patient_rhonly, sub %in% str_glue("sub-{original$Su
 binom1_old <- glm(correct ~ LesionVolume, data = patient_rhonly_old, 
                     family = binomial)
 summary(binom1_old)
-
 
 x_at_prob <- function(model, prob) {
 
@@ -229,18 +252,6 @@ x_at_prob <- function(model, prob) {
 # Set limits to up to 90% accuracy
 # x_at_prob(binom1_log, 0.9)
 # scale_x_continuous(limits = c(NA, x_at_prob(binom1_log, 0.9))) +
-
-ggplot(patient_rhonly_patientsonly, aes(x = LesionVolume, y = correct)) +
-  geom_jitter(width = 0, height = 0.025) +
-  stat_smooth(method = "glm", 
-              method.args = list(family = "binomial"), 
-              se = TRUE, fullrange = TRUE,
-              color = "blue", 
-              fill = "lightblue") +
-  scale_y_continuous(limits = c(0, 1.1), breaks = seq(0, 1, 0.25)) +
-  theme_bw() +
-  labs(x = expression(log[10](LesionVolume)), 
-        y = "Prob of being correctly classified")
 
 correct1 <- ggplot(patient_rhonly_patientsonly, aes(x = logLV, y = correct)) +
   geom_jitter(width = 0, height = 0.025, alpha = 0.5) +
@@ -262,8 +273,7 @@ ggsave("plots/correct_prediction_RHonly.png", width = 3.25, height = 4)
 # both hemispheres
 
 patient_class0 <- read_csv("results/loocv/input-all_outcome-class_loocv.csv",
-                           show_col_types = FALSE) %>%
-  select(-index)
+                           show_col_types = FALSE) 
 
 patient_class <- patient_class0 %>%
   select(sub, LesionVolume, logLV, class, class_predicted,  LD1) %>%
@@ -277,6 +287,7 @@ patient_class_acc <- acc_se(sum(patient_class$class == patient_class$class_predi
 patient_class_mcc <- bootstrap_mcc(patient_class, ground = "class",
                                     predicted = "class_predicted")
 
+# MCC for RHs only
 patient_class_mcc2 <- bootstrap_mcc(filter_out(patient_class, class == "HC_LH"), 
                                     ground = "class", 
                                     predicted = "class_predicted")
@@ -355,7 +366,7 @@ correct2
 
 ggsave("plots/correct_prediction_class.png", width = 3.25, height = 4)
 
-correct1 + correct2 + plot_layout(axes = "collect")
+correct1 + correct2 + patchwork::plot_layout(axes = "collect")
 
 ggsave("plots/correct_prediction_hemi_class.png", width = 6.5, height = 4)
 
@@ -435,11 +446,16 @@ ggsave("plots/fig1-hemi_patient_class.png", width = 6.5)
 # Log LV =====
 
 logLV0 <- read_csv("results/loocv/input-lhs_outcome-lLVg_loocv.csv",
-                           show_col_types = FALSE) 
+                    show_col_types = FALSE) 
 
-sort(unique(logLV0$logLV_g))
-ordered_range <- c("[-0.00922,1.51]", "(1.51,2.03]", "(2.03,2.32]", 
-                   "(2.32,2.71]")
+# Deal with annoying alphanumeric sort
+logLVg_sortorder <- order(as.numeric(str_remove_all(unique(logLV0$logLV_g), 
+                                                      "^[^-0-9]|,.*")))
+ordered_range <- unique(logLV0$logLV_g)[logLVg_sortorder]
+
+WABg_sortorder <- order(as.numeric(str_remove_all(unique(WAB$WAB_value_g), 
+                                                      "^[^-0-9]|,.*")))
+WAB_ordered_range <- unique(WAB$WAB_value_g)[WABg_sortorder]
 
 logLV <- logLV0 %>%
   select(sub, LesionVolume, logLV, logLV_g, logLV_g_predicted,  LD1) %>%
@@ -535,60 +551,42 @@ logLV_results <- tabulate_results(logLV, ground = "logLV_g",
   )
 
 WAB_results <- tabulate_results(WAB, ground = "WAB_value_g", name = "WAB")  %>%
-  ungroup() %>%
-  mutate(
-    across(c(ground, predicted), ~str_replace(.x, ",", ",\n"))
-  )
+  ungroup() 
 
 label_size <- 3
+
+log_labels <- paste0("≤", str_remove_all(ordered_range, "^.*,|]"))
+WAB_labels <- paste0("≤", str_remove_all(WAB_ordered_range, "^.*,|]"))
 
 fig2a <- ggplot(logLV_results, aes(x = predicted, y = ground, fill = p)) +
   geom_tile() +
   geom_label(aes(label = str_glue("{n}\n{round(p, 2)}")), fill = "white",
               size = label_size, alpha = 0.75) +
-  scale_x_discrete(position = "top", limits = rev(unique(logLV_results$ground))) +
-  scale_y_discrete(limits = unique(logLV_results$ground)) +
+  scale_x_discrete(position = "top", limits = rev(unique(logLV_results$ground)),
+                    labels = log_labels) +
+  scale_y_discrete(limits = unique(logLV_results$ground), 
+                    labels = rev(log_labels)) +
   viridis::scale_fill_viridis(limits = c(0, 1)) +
   coord_equal() +
   theme_bw() +
-  labs(x = "Predicted", y = "Ground", 
+  labs(x = "Predicted", y = "Ground", fill = "Prop.",
         title = expression("(A)"~log[10](LV)~"group"))
 
 fig2b <- ggplot(WAB_results, aes(x = predicted, y = ground, fill = p)) +
   geom_tile() +
   geom_label(aes(label = str_glue("{n}\n{round(p, 2)}")), fill = "white",
               size = label_size, alpha = 0.75) +
-  scale_x_discrete(position = "top", limits = unique(WAB_results$ground)) +
-  scale_y_discrete(limits = rev(unique(WAB_results$ground))) +
+  scale_x_discrete(position = "top", limits = WAB_ordered_range,
+                    labels = WAB_labels) +
+  scale_y_discrete(limits = rev(WAB_ordered_range), labels = rev(WAB_labels)) +
   viridis::scale_fill_viridis(limits = c(0, 1)) +
   coord_equal() +
   theme_bw() +
-  labs(x = "Predicted", y = "Ground", title = "(B) WAB group")
-
+  labs(x = "Predicted", y = "Ground", title = "(B) WAB group", fill = "Prop.")
 
 fig2a + fig2b + plot_layout(guides = "collect")
 
 ggsave("plots/fig2-logLV_WAB.png", width = 6.5)
-
-# All MCC 
-
-all_mcc <- tribble(
-    ~comparison, ~mcc,
-    "hemi_hc", hemi_hconly_mcc,
-    "hemi_all", hemi_mcc,
-    "patient_rh", patient_rhonly_mcc,
-    "patient_all", patient_class_mcc,
-    "patient_all_rhonly", patient_class_mcc2,
-    "logLV", logLV_mcc,
-    "WAB", WAB_mcc,
-    "rWAB", rWAB_mcc
-  ) %>%
-  unnest(mcc)
-
-ggplot(all_mcc, aes(x = comparison)) +
-  geom_pointrange(aes(ymin = mcc_ci_lo, y = mcc_mean, ymax = mcc_ci_hi)) +
-  geom_hline(yintercept = 0, color = "red") +
-  theme_bw()
 
 # ln network
 
@@ -615,3 +613,26 @@ aphasia_acc <- acc_se(
 
 aphasia_mcc <- bootstrap_mcc(aphasia, ground = "aphasia",
                                 predicted = "aphasia_predicted")
+
+# All MCC 
+
+all_mcc <- tribble(
+    ~comparison, ~mcc,
+    "hemi_hc", hemi_hconly_mcc,
+    "hemi_all", hemi_mcc,
+    "patient_rh", patient_rhonly_mcc,
+    "patient_all", patient_class_mcc,
+    "patient_all_rhonly", patient_class_mcc2,
+    "logLV", logLV_mcc,
+    "WAB", WAB_mcc,
+    "rWAB", rWAB_mcc,
+    "aphasia", aphasia_mcc,
+    "LN_damage", ln_damage_mcc
+  ) %>%
+  unnest(mcc)
+
+ggplot(all_mcc, aes(x = comparison)) +
+  geom_pointrange(aes(ymin = mcc_ci_lo, y = mcc_mean, ymax = mcc_ci_hi)) +
+  geom_hline(yintercept = 0, color = "red") +
+  theme_bw() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))

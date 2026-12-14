@@ -99,7 +99,7 @@ no_sex_subs <- demo1$sub[is.na(demo1$Sex)]
 ## List of available data ====
 
 data_files <- list.files("../data/individual_matrices_andrew/",
-                            pattern = "sub-.*.csv", full.names = TRUE)
+                          pattern = "sub-.*.csv", full.names = TRUE)
 
 # Save this out 
 scans1 <- tibble(f = data_files) %>%
@@ -205,10 +205,28 @@ scans_demo <- scans %>%
 
   )
 
+ggplot(scans_demo, aes(x = mri_chronicity_mo)) +
+  geom_histogram(boundary = 0, binwidth = 6) +
+  theme_bw()
+
+acute_scans <- scans_demo %>%
+  filter(
+    mri_chronicity_mo <= 6
+  )
+
+scans_demo %>%
+  filter(
+    sub %in% acute_scans$sub
+  ) %>%
+  group_by(sub) %>%
+  summarise(
+    n = n()
+  )
+
 no_proj <- scans_demo %>%
   filter(
     is.na(projectname)
-  )
+  ) 
 
 no_status <- scans_demo %>%
   filter(
@@ -223,11 +241,22 @@ scans_final <- scans_demo %>%
   group_by(sub) %>%
   mutate(
     scan_no = row_number(), 
-    best_scan = scan_no == max(scan_no),
+    best_scan = case_when(
+      PatientStatus == "HC" ~ scan_no == max(scan_no),
+      mri_chronicity_mo >= 6 ~ scan_no == max(scan_no),
+      mri_chronicity_mo < 6 ~ FALSE
+    ),
+    status = case_when(
+      best_scan ~ status,
+      PatientStatus == "HC" ~ "test_long_hc",
+      !best_scan & mri_chronicity_mo >= 6 ~ "test_long_lhs",
+      mri_chronicity_mo < 6 ~ "test_acute"
+    ),
+
+    group = if_else(is.na(group), PatientStatus, group),
     .after = date,
-    status = if_else(best_scan, status, "test_long"),
-    group = if_else(is.na(group), PatientStatus, group)
   )
+
 
 table(scans_final$PatientStatus, scans_final$status, useNA = "i")
 
@@ -733,6 +762,12 @@ demo_fmt <- demo_cols %>%
   pivot_longer(-group) %>%
   pivot_wider(names_from = group)
 
+table(normed_wide_testonly$status)
+
+normed_wide_testonly %>%
+  filter(
+    status == "test_only"
+  )
 
 demo_cols_testonly <- normed_wide_testonly %>%
   select(-starts_with("cx_"), -hemi, -class, -best_scan) %>%
